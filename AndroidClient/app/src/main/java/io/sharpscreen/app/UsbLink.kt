@@ -58,10 +58,22 @@ object UsbLink {
             else -> intArrayOf(length)
         }
 
-    /** Incremental parser for the byte stream from the Mac. */
-    class Parser {
+    /** The start of a HELLO frame: type, session 0, payload length 1. */
+    val HELLO_PREFIX = byteArrayOf(HELLO.toByte(), 0, 0, 1)
+
+    /**
+     * Incremental parser for the byte stream from the Mac. With [syncToHello]
+     * it skips everything up to the first HELLO: the accessory can still hold
+     * the tail of a frame the Mac was sending when this app's previous
+     * process died, and parsing from there reads garbage lengths and
+     * swallows the HELLO behind it.
+     */
+    class Parser(
+        syncToHello: Boolean = false,
+    ) {
         private var buffer = ByteArray(64 * 1024)
         private var size = 0
+        private var syncing = syncToHello
 
         fun feed(
             bytes: ByteArray,
@@ -70,6 +82,19 @@ object UsbLink {
             if (size + count > buffer.size) buffer = buffer.copyOf(maxOf(buffer.size * 2, size + count))
             System.arraycopy(bytes, 0, buffer, size, count)
             size += count
+            if (syncing) {
+                val found = indexOf(HELLO_PREFIX)
+                if (found < 0) {
+                    // Keep a possible partial prefix at the end.
+                    val keep = minOf(size, HELLO_PREFIX.size - 1)
+                    System.arraycopy(buffer, size - keep, buffer, 0, keep)
+                    size = keep
+                    return emptyList()
+                }
+                System.arraycopy(buffer, found, buffer, 0, size - found)
+                size -= found
+                syncing = false
+            }
             val frames = ArrayList<Frame>(4)
             var offset = 0
             while (size - offset >= HEADER_SIZE) {
@@ -87,6 +112,14 @@ object UsbLink {
                 size -= offset
             }
             return frames
+        }
+
+        private fun indexOf(pattern: ByteArray): Int {
+            outer@ for (i in 0..size - pattern.size) {
+                for (j in pattern.indices) if (buffer[i + j] != pattern[j]) continue@outer
+                return i
+            }
+            return -1
         }
     }
 }

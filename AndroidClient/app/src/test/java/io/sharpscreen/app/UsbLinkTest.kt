@@ -62,4 +62,25 @@ class UsbLinkTest {
             assertTrue(sizes.all { it % 512 != 0 })
         }
     }
+
+    @Test
+    fun parserSyncedToHelloSkipsTheTailOfAnEarlierFrame() {
+        // The tail of a DATA frame whose header went to a process that died,
+        // then the Mac's HELLO and a CLOSE.
+        val tail = ByteArray(700) { (it * 7).toByte() }
+        val hello = UsbLink.encode(UsbLink.HELLO, 0, byteArrayOf(UsbLink.VERSION.toByte()))
+        val close = UsbLink.encode(UsbLink.CLOSE, 3)
+        val stream = tail + hello + close
+
+        // Without syncing, the tail's bytes read as a header and the HELLO is lost.
+        val plain = UsbLink.Parser().feed(stream, stream.size)
+        assertTrue(plain.none { it.type == UsbLink.HELLO })
+
+        // Synced, in small pieces so the HELLO prefix is split across feeds.
+        val parser = UsbLink.Parser(syncToHello = true)
+        val frames = ArrayList<UsbLink.Frame>()
+        stream.toList().chunked(3).forEach { piece -> frames += parser.feed(piece.toByteArray(), piece.size) }
+        assertEquals(listOf(UsbLink.HELLO, UsbLink.CLOSE), frames.map { it.type })
+        assertEquals(3, frames[1].session)
+    }
 }
