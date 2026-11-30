@@ -50,6 +50,10 @@ final class AccessoryLink {
     static let manufacturer = "SharpScreen"
     static let model = "SharpScreen"
     static let downloadURI = "https://github.com/CodeCompose7/SharpScreen/releases/latest"
+    /// The accessory's version string. Fixed, not the app version: Android
+    /// keys "always open with" to manufacturer, model and version, so a
+    /// version that changed with every Mac update asked again after each one.
+    static let accessoryVersion = "1"
 
     static let googleVendorID = 0x18D1
     static let accessoryProductIDs: Set<Int> = [0x2D00, 0x2D01, 0x2D04, 0x2D05]
@@ -236,7 +240,7 @@ final class AccessoryLink {
         defer { dev.destroy() }
         let version = try Self.protocolVersion(dev)
         guard version >= 1 else { throw LinkError("device does not support Android Open Accessory") }
-        let strings = [Self.manufacturer, Self.model, "SharpScreen display", Self.appVersion, Self.downloadURI, ""]
+        let strings = [Self.manufacturer, Self.model, "SharpScreen display", Self.accessoryVersion, Self.downloadURI, ""]
         for (index, string) in strings.enumerated() {
             try Self.control(dev, type: 0x40, request: 52, index: UInt16(index), data: NSMutableData(data: Data((string + "\0").utf8)))
         }
@@ -468,10 +472,6 @@ final class AccessoryLink {
     struct LinkError: Error, CustomStringConvertible {
         let description: String
         init(_ description: String) { self.description = description }
-    }
-
-    static var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 
     static func intProperty(_ service: io_service_t, _ key: String) -> Int? {

@@ -40,6 +40,10 @@ Side Screen's history up to the fork is in the git log and in
   replug.
 - **Opening the app on a tablet in accessory mode connects by itself** once
   the Mac streams, as when the Mac switched it.
+- **Android stops asking which app opens SharpScreen after each Mac update.**
+  Android keys "always open with" to the accessory's version, and the Mac sent
+  its own version there, so every update brought the question back. The Mac
+  now sends a fixed version; Android asks one last time after this update.
 
 ## [0.4.10] - 2026-11-20 — Find the Mac anywhere
 
