@@ -6,6 +6,8 @@ Side Screen's history up to the fork is in the git log and in
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-11-30 — USB without ADB, every time
+
 ### Fixed
 - **Starting a USB stream without ADB sometimes never connected**, most often
   right after a stop. Stopping reset the tablet to take it out of accessory
