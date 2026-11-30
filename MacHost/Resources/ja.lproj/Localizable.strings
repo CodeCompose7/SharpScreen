@@ -276,7 +276,7 @@
 "Use" = "使用";
 "Use ADB Only" = "ADBのみ使用";
 "Waiting for your approval or for ADB" = "許可またはADBを待っています";
-"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It returns to normal when streaming stops or the cable is unplugged." = "ストリーミング中、SharpScreenはこのデバイスをUSBアクセサリモードに切り替えるため、開発者オプションとADBは不要です。ストリーミングを止めるかケーブルを抜くと元に戻ります。";
+"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It stays in that mode until the cable is unplugged, and the next stream picks it up again." = "ストリーミング中、SharpScreenはこのデバイスをUSBアクセサリモードに切り替えるため、開発者オプションとADBは不要です。ケーブルを抜くまでこのモードのままで、次のストリーミングではそのまま再接続されます。";
 "Not needed" = "不要";
 "Ask Again" = "もう一度確認";
 "How this tablet connects over USB." = "このタブレットのUSB接続方法です。";

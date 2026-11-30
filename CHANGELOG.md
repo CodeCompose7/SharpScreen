@@ -7,15 +7,27 @@ Side Screen's history up to the fork is in the git log and in
 ## [Unreleased]
 
 ### Fixed
-- **Starting a USB stream without ADB sometimes never connected.** Start
-  asked the tablet to switch into accessory mode about a second before the
-  server counted as running. When the 2 s status refresh landed in that gap,
-  it stopped the new link mid-switch. The tablet then entered accessory mode
-  with nothing on the Mac side, and the next attempt could not bring it back,
-  so it stayed unconnected until the cable was replugged. A refresh during
-  start no longer stops the link. A link stopped mid-switch (Stop pressed,
-  tablet deselected) now resets the tablet once it reaches accessory mode,
-  and the next start on that port waits for that reset.
+- **Starting a USB stream without ADB sometimes never connected**, most often
+  right after a stop. Stopping reset the tablet to take it out of accessory
+  mode, but Android keeps accessory mode through a reset: it only reports the
+  accessory attached again and relaunches the app. The next start found the
+  tablet still in accessory mode, reset it, and waited 8 s for a normal mode
+  that never came. It then gave up on that tablet until the cable was
+  replugged. Measured on a Tab S11 Ultra: 8 of 8 stops left the tablet in
+  accessory mode, and the 4th start in a row failed. A start now picks up a
+  tablet left in accessory mode: it resets it so the app opens the accessory
+  again, then connects without switching.
+- **A status refresh during start stopped the new link.** Start asked the
+  tablet to switch about a second before the server counted as running; the
+  2 s status refresh in that gap stopped the link mid-switch.
+
+### Changed
+- **Stopping a USB stream without ADB no longer resets the tablet.** The reset
+  did not take it out of accessory mode and only made the app pop up again.
+  Stop now ends the tablet's stream directly, and the tablet stays in
+  accessory mode until the cable comes out.
+- **Opening the app on a tablet in accessory mode connects by itself** once
+  the Mac streams, as when the Mac switched it.
 
 ## [0.4.10] - 2026-11-20 — Find the Mac anywhere
 

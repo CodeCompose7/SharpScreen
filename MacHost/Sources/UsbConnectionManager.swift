@@ -57,7 +57,7 @@ final class UsbConnectionManager {
     func refresh(serving: Bool, port: UInt16, adbSerials: [String]) {
         lastAdbSerials = adbSerials
         guard serving else {
-            stopLink(reset: true)
+            stopLink()
             activeSerial = nil
             publish([])
             return
@@ -79,8 +79,8 @@ final class UsbConnectionManager {
 
         let active = UsbDeviceSelection.active(connected: connected, current: activeSerial, preferred: store.preferred)
         if let link, link.serial != active || !usbLocations.contains(link.locationID) {
-            // Unplugged: nothing to reset. Deselected: send it back to normal.
-            stopLink(reset: usbLocations.contains(link.locationID))
+            // Unplugged, or another tablet picked.
+            stopLink()
         }
         activeSerial = active
 
@@ -97,7 +97,7 @@ final class UsbConnectionManager {
                 if !postponed.contains(active) { ask(about: device, serial: active) }
             }
         } else if !settings.usbAccessoryEnabled {
-            stopLink(reset: true)
+            stopLink()
         }
         publish(connected)
     }
@@ -114,7 +114,7 @@ final class UsbConnectionManager {
             settings.onUsbDevicesChanged?()
             return
         }
-        stopLink(reset: true)
+        stopLink()
         activeSerial = serial
         settings.onUsbDevicesChanged?()
     }
@@ -126,13 +126,14 @@ final class UsbConnectionManager {
         if let device = lastDevices.first(where: { $0.serial == serial }) {
             failedLocations.remove(device.locationID)
         }
-        // Leaving accessory mode: send the tablet back to normal USB now.
-        if decision != .accessory, link?.serial == serial { stopLink(reset: true) }
+        // No more accessory link. The tablet itself stays in accessory mode
+        // until it is unplugged (AccessoryLink.stop()).
+        if decision != .accessory, link?.serial == serial { stopLink() }
         settings.onUsbDevicesChanged?()
     }
 
     func forget(_ serial: String) {
-        if serial == activeSerial { stopLink(reset: true) }
+        if serial == activeSerial { stopLink() }
         store.forget(serial)
         postponed.remove(serial)
         settings.onUsbDevicesChanged?()
@@ -145,7 +146,7 @@ final class UsbConnectionManager {
     }
 
     func stop() {
-        stopLink(reset: true)
+        stopLink()
         activeSerial = nil
         publish([])
     }
@@ -169,11 +170,11 @@ final class UsbConnectionManager {
         newLink.start()
     }
 
-    private func stopLink(reset: Bool) {
+    private func stopLink() {
         guard let link else { return }
         self.link = nil
         linkState = nil
-        link.stop(reset: reset)
+        link.stop()
     }
 
     private func ask(about device: UsbAndroidDevice, serial: String) {
@@ -184,7 +185,7 @@ final class UsbConnectionManager {
             guard let self else { return }
             let alert = NSAlert()
             alert.messageText = String(localized: "Connect “\(name)” over USB without ADB?")
-            alert.informativeText = String(localized: "While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It returns to normal when streaming stops or the cable is unplugged.")
+            alert.informativeText = String(localized: "While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It stays in that mode until the cable is unplugged, and the next stream picks it up again.")
             alert.addButton(withTitle: String(localized: "Connect"))
             alert.addButton(withTitle: String(localized: "Use ADB Only"))
             alert.addButton(withTitle: String(localized: "Not Now"))

@@ -278,7 +278,7 @@
 "Use" = "Use";
 "Use ADB Only" = "Use ADB Only";
 "Waiting for your approval or for ADB" = "Waiting for your approval or for ADB";
-"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It returns to normal when streaming stops or the cable is unplugged." = "While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It returns to normal when streaming stops or the cable is unplugged.";
+"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It stays in that mode until the cable is unplugged, and the next stream picks it up again." = "While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It stays in that mode until the cable is unplugged, and the next stream picks it up again.";
 "Not needed" = "Not needed";
 "Ask Again" = "Ask Again";
 "How this tablet connects over USB." = "How this tablet connects over USB.";

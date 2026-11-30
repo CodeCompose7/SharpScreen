@@ -339,13 +339,16 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * The tablet is already in accessory mode (app opened by hand): pick it
-     * up when the permission is there. Without it, Connect asks.
+     * up when the permission is there, and connect once a Mac answers. The
+     * tablet stays in accessory mode after the Mac stops until the cable
+     * comes out, and the Mac only answers while it streams. Without the
+     * permission, Connect asks.
      */
     private fun resumeAccessory() {
         if (AccessoryLink.state != AccessoryLink.State.CLOSED) return
         val accessory = AccessoryLink.attachedAccessory(this) ?: return
         if (getSystemService(UsbManager::class.java).hasPermission(accessory)) {
-            AccessoryLink.open(this, accessory)
+            openAccessoryAndConnect(accessory)
         }
     }
 

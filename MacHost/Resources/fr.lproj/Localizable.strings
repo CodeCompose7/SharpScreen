@@ -276,7 +276,7 @@
 "Use" = "Utiliser";
 "Use ADB Only" = "ADB seulement";
 "Waiting for your approval or for ADB" = "En attente de votre accord ou d’ADB";
-"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It returns to normal when streaming stops or the cable is unplugged." = "Pendant la diffusion, SharpScreen passe cet appareil en mode accessoire USB : les options de développement et ADB ne sont pas nécessaires. Il revient à la normale quand la diffusion s’arrête ou que le câble est débranché.";
+"While streaming, SharpScreen switches this device into USB accessory mode, so developer options and ADB are not needed. It stays in that mode until the cable is unplugged, and the next stream picks it up again." = "Pendant la diffusion, SharpScreen passe cet appareil en mode accessoire USB : les options de développement et ADB ne sont pas nécessaires. Il reste dans ce mode jusqu’à ce que le câble soit débranché, et la diffusion suivante le reprend directement.";
 "Not needed" = "Inutile";
 "Ask Again" = "Redemander";
 "How this tablet connects over USB." = "Comment cette tablette se connecte en USB.";
