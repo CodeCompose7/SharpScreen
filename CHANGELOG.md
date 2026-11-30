@@ -9,23 +9,33 @@ Side Screen's history up to the fork is in the git log and in
 ### Fixed
 - **Starting a USB stream without ADB sometimes never connected**, most often
   right after a stop. Stopping reset the tablet to take it out of accessory
-  mode, but Android keeps accessory mode through a reset: it only reports the
-  accessory attached again and relaunches the app. The next start found the
-  tablet still in accessory mode, reset it, and waited 8 s for a normal mode
-  that never came. It then gave up on that tablet until the cable was
-  replugged. Measured on a Tab S11 Ultra: 8 of 8 stops left the tablet in
-  accessory mode, and the 4th start in a row failed. A start now picks up a
-  tablet left in accessory mode: it resets it so the app opens the accessory
-  again, then connects without switching.
-- **A status refresh during start stopped the new link.** Start asked the
-  tablet to switch about a second before the server counted as running; the
-  2 s status refresh in that gap stopped the link mid-switch.
+  mode, but on a Tab S11 Ultra that left it in accessory mode 8 times out of
+  8. The next start reset it again and waited 8 s for normal mode, which came
+  back only some of the time. When it did not, the Mac gave up on that tablet
+  until the cable was replugged; the 4th start in a row failed. Two more
+  things cut starts short: the 2 s status refresh stopped a link that had
+  just asked the tablet to switch (the server did not count as running yet),
+  and it took the tablet's moment off USB while switching for an unplug. A
+  start now picks up a tablet left in accessory mode: it resets it so the app
+  opens the accessory again, waits for the tablet to settle (Android
+  re-enumerates twice), and connects whichever mode it comes back in.
+  Measured: 21 of 21 starts in a row connected, in 2-3 s.
+- **Closing the tablet app while streaming over USB without ADB** made the Mac
+  give up on the tablet until it was replugged or streaming restarted. The Mac
+  now opens the accessory again as it is (no reset, so the app is not
+  relaunched), and the app connects as soon as it is opened again. Both ends
+  now skip anything before the first HELLO: the pipe can still hold the tail
+  of a frame that was in flight when the app died, and parsing from there
+  swallowed the HELLO. Measured: 3 of 3 reconnected about 1 s after the app
+  was opened.
 
 ### Changed
 - **Stopping a USB stream without ADB no longer resets the tablet.** The reset
-  did not take it out of accessory mode and only made the app pop up again.
-  Stop now ends the tablet's stream directly, and the tablet stays in
-  accessory mode until the cable comes out.
+  did not take it out of accessory mode and made the app pop up again. Stop
+  now ends the tablet's stream directly; the tablet stays in accessory mode
+  until the cable comes out, and the next stream picks it up. Pressing Start
+  again also retries a tablet whose link failed, instead of waiting for a
+  replug.
 - **Opening the app on a tablet in accessory mode connects by itself** once
   the Mac streams, as when the Mac switched it.
 

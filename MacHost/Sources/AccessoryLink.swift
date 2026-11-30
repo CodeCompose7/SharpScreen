@@ -33,6 +33,16 @@ final class AccessoryLink {
         case waitingForApp
         case ready
         case failed(String)
+
+        /// Reasons an open link ends: the app stopped reading (closed or
+        /// killed) or the cable came out, as opposed to a switch or an open
+        /// that never worked.
+        static let lostReasons: Set<String> = ["disconnected", "write failed"]
+
+        var isLost: Bool {
+            if case .failed(let reason) = self { return Self.lostReasons.contains(reason) }
+            return false
+        }
     }
 
     /// The accessory strings: the tablet app's accessory filter matches the
@@ -64,10 +74,15 @@ final class AccessoryLink {
     /// Current session: the tablet's id and our socket to the server.
     private var session: (id: UInt8, fd: Int32, port: UInt16)?
 
-    init(serial: String, locationID: Int, serverPort: UInt16) {
+    /// False: open a tablet found in accessory mode as it is, without the
+    /// reset that makes Android relaunch the app (see reopenStale()).
+    let resetStale: Bool
+
+    init(serial: String, locationID: Int, serverPort: UInt16, resetStale: Bool = true) {
         self.serial = serial
         self.locationID = locationID
         self.serverPort = serverPort
+        self.resetStale = resetStale
     }
 
     func start() {
@@ -75,11 +90,11 @@ final class AccessoryLink {
     }
 
     /// Ends the link and tells the tablet its session closed, so its stream
-    /// ends now. The tablet stays in accessory mode: a USB reset does not take
-    /// it out (Android keeps the accessory function across the short
-    /// disconnect and only reports the accessory attached again, which
-    /// relaunches the app), so only unplugging the cable returns it to normal.
-    /// The next link on that port picks it up again (run()).
+    /// ends now. The tablet stays in accessory mode until the cable comes out.
+    /// Stop used to reset it instead; on a Tab S11 Ultra that left it in
+    /// accessory mode 8 times out of 8 and relaunched the app each time
+    /// (Android reports the accessory attached again after the short
+    /// disconnect). The next link on that port picks it up (run()).
     func stop() {
         lock.lock()
         let wasRunning = running
@@ -123,7 +138,13 @@ final class AccessoryLink {
         var inAccessoryMode = false
         do {
             if let stale = Self.service(locationID: locationID, accessory: true) {
-                inAccessoryMode = try reopenStale(stale)
+                if resetStale {
+                    inAccessoryMode = try reopenStale(stale)
+                } else {
+                    IOObjectRelease(stale)
+                    debugLog("USB accessory: \(serial) in accessory mode — opening it as is; the app connects when it opens")
+                    inAccessoryMode = true
+                }
             }
             if !inAccessoryMode {
                 try requestSwitch()
@@ -152,10 +173,11 @@ final class AccessoryLink {
 
     /// The tablet is still in accessory mode from an earlier link (Stop keeps
     /// it there, and so does a link stopped mid-switch). The app on it may
-    /// hold the accessory from that link, with nothing left to say. Reset it:
-    /// Android reports the accessory attached again, the app opens it afresh
-    /// and says HELLO. True when it came back in accessory mode (the usual
-    /// case); false when it came back in normal mode and needs the switch.
+    /// hold the accessory from that link, with nothing left to say. Reset it
+    /// so it comes back fresh: either still in accessory mode, where Android
+    /// reports the accessory attached again and the app opens it and says
+    /// HELLO (true), or in normal mode, which needs the switch (false). On a
+    /// Tab S11 Ultra it came back in normal mode 19 times out of 30.
     /// Takes ownership of `stale`.
     private func reopenStale(_ stale: io_service_t) throws -> Bool {
         let before = Self.registryID(stale)
@@ -169,18 +191,31 @@ final class AccessoryLink {
             throw error
         }
         IOObjectRelease(stale)
-        // Wait for the device to come back as a new registry entry.
-        let deadline = Date().addingTimeInterval(10)
+        // Wait for the device to come back as a new registry entry, and to
+        // stay: Android re-enumerates twice after a reset (on a Tab S11
+        // Ultra, an entry that lasts ~0.1 s, then the real one ~1 s later),
+        // and opening the first one fails as soon as it goes.
+        let deadline = Date().addingTimeInterval(12)
+        var candidate: (id: UInt64, accessory: Bool, since: Date)?
         while Date() < deadline, isRunning {
-            for accessory in [true, false] {
+            var current: (id: UInt64, accessory: Bool)?
+            for accessory in [true, false] where current == nil {
                 if let s = Self.service(locationID: locationID, accessory: accessory) {
-                    let id = Self.registryID(s)
+                    current = (Self.registryID(s), accessory)
                     IOObjectRelease(s)
-                    if id != before {
-                        debugLog("USB accessory: \(serial) back in \(accessory ? "accessory" : "normal") mode after the reset")
-                        return accessory
-                    }
                 }
+            }
+            if let current, current.id != before {
+                if let c = candidate, c.id == current.id {
+                    if Date().timeIntervalSince(c.since) >= 1.5 {
+                        debugLog("USB accessory: \(serial) back in \(current.accessory ? "accessory" : "normal") mode after the reset")
+                        return current.accessory
+                    }
+                } else {
+                    candidate = (current.id, current.accessory, Date())
+                }
+            } else {
+                candidate = nil
             }
             usleep(100_000)
         }
@@ -301,7 +336,9 @@ final class AccessoryLink {
     // MARK: - Relay
 
     private func readLoop() {
-        var parser = UsbLink.Parser()
+        // Opened as is (no reset): the tablet's side of the pipe may still
+        // hold the tail of a frame from before its app went away.
+        var parser = UsbLink.Parser(syncToHello: !resetStale)
         let buffer = NSMutableData(length: 64 * 1024)!
         while isRunning {
             // Drain what IOUSBHostPipe autoreleases on each read (issue #15).

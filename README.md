@@ -25,8 +25,8 @@ Start streaming in USB mode and plug in the tablet. The Mac asks once whether to
 that tablet without ADB; the tablet then switches into USB accessory mode (Android Open
 Accessory), asks once whether SharpScreen should open, and connects by itself. No
 developer options on the tablet and no `adb` on the Mac. The tablet stays in accessory
-mode until the cable comes out (Android does not leave it for anything less), and the
-next stream picks it up again. Unplug it once to use it as a normal USB device again.
+mode after streaming stops, and the next stream picks it up again. Unplug it once to use
+it as a normal USB device again.
 
 Tablets you keep on ADB still work as before (Developer options > USB debugging on the
 tablet, `adb` on the Mac). With several tablets plugged in, one streams at a time; pick

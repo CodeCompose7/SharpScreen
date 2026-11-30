@@ -38,6 +38,11 @@ final class UsbConnectionManager {
     /// Accessory links that failed stay off until the tablet is unplugged
     /// (or the user picks it again), instead of retrying every 2 s.
     private var failedLocations: Set<Int> = []
+    /// Ports whose open link went away while the tablet stayed (its app was
+    /// closed or killed). The next link opens the accessory as it is, without
+    /// the reset that would relaunch the app; it connects when the app is
+    /// opened again.
+    private var reopenAsIs: Set<Int> = []
     /// "Not now" answers, until the app quits.
     private var postponed: Set<String> = []
     private var asking = false
@@ -58,6 +63,9 @@ final class UsbConnectionManager {
         lastAdbSerials = adbSerials
         guard serving else {
             stopLink()
+            // The next start tries tablets whose link failed again.
+            failedLocations.removeAll()
+            reopenAsIs.removeAll()
             activeSerial = nil
             publish([])
             return
@@ -66,11 +74,14 @@ final class UsbConnectionManager {
         lastDevices = usb
         let usbLocations = Set(usb.map(\.locationID))
         failedLocations.formIntersection(usbLocations)
+        reopenAsIs.formIntersection(usbLocations)
 
-        // While linked, the tablet may enumerate under another serial in
-        // accessory mode; its port (location) is what stays put.
+        // A live link keeps its tablet, present or not: the tablet drops off
+        // USB for a moment while it switches into accessory mode and after
+        // a reset, and taking that for an unplug stopped the link mid-switch.
+        // The link notices a real unplug itself (its read or its wait fails).
         var connected = usb.map(\.serial)
-        if let link, usbLocations.contains(link.locationID), !connected.contains(link.serial) {
+        if let link, !connected.contains(link.serial) {
             connected.append(link.serial)
         }
         for serial in adbSerials where !connected.contains(serial) {
@@ -78,8 +89,8 @@ final class UsbConnectionManager {
         }
 
         let active = UsbDeviceSelection.active(connected: connected, current: activeSerial, preferred: store.preferred)
-        if let link, link.serial != active || !usbLocations.contains(link.locationID) {
-            // Unplugged, or another tablet picked.
+        if let link, link.serial != active {
+            // Another tablet picked.
             stopLink()
         }
         activeSerial = active
@@ -147,6 +158,8 @@ final class UsbConnectionManager {
 
     func stop() {
         stopLink()
+        failedLocations.removeAll()
+        reopenAsIs.removeAll()
         activeSerial = nil
         publish([])
     }
@@ -154,12 +167,18 @@ final class UsbConnectionManager {
     // MARK: - Private
 
     private func startLink(serial: String, device: UsbAndroidDevice, port: UInt16) {
-        let newLink = AccessoryLink(serial: serial, locationID: device.locationID, serverPort: port)
+        let resetStale = !reopenAsIs.contains(device.locationID)
+        reopenAsIs.remove(device.locationID)
+        let newLink = AccessoryLink(serial: serial, locationID: device.locationID, serverPort: port, resetStale: resetStale)
         newLink.onStateChange = { [weak self, weak newLink] state in
             guard let self, let newLink, self.link === newLink else { return }
             self.linkState = state
             if case .failed = state {
-                self.failedLocations.insert(newLink.locationID)
+                if state.isLost {
+                    self.reopenAsIs.insert(newLink.locationID)
+                } else {
+                    self.failedLocations.insert(newLink.locationID)
+                }
                 self.link = nil
             }
             self.publish(self.settings.usbDevices.map(\.serial))

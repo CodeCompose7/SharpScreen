@@ -57,14 +57,38 @@ enum UsbLink {
         return [length - 1, 1]
     }
 
+    /// The start of a HELLO frame: type, session 0, payload length 1.
+    static let helloPrefix: [UInt8] = [FrameType.hello.rawValue, 0, 0, 1]
+
     /// Incremental parser for the incoming byte stream.
     struct Parser {
         private var buffer = Data()
+        /// Skip everything up to the first HELLO. For a pipe that may still
+        /// hold the tail of a frame from an earlier link: the peer died
+        /// mid-frame, nothing reset the device, and parsing from that tail
+        /// would read garbage lengths and swallow the HELLO behind it.
+        private var syncing: Bool
+
+        init(syncToHello: Bool = false) {
+            syncing = syncToHello
+        }
 
         /// Feeds bytes and returns every complete frame, in order. Unknown
         /// frame types are skipped (a newer peer may send more kinds).
         mutating func feed(_ bytes: Data) -> [Frame] {
             buffer.append(bytes)
+            if syncing {
+                let prefix = Data(UsbLink.helloPrefix)
+                if let found = buffer.range(of: prefix) {
+                    buffer.removeSubrange(buffer.startIndex..<found.lowerBound)
+                    syncing = false
+                } else {
+                    // Keep a possible partial prefix at the end.
+                    let keep = min(buffer.count, prefix.count - 1)
+                    buffer.removeSubrange(buffer.startIndex..<(buffer.endIndex - keep))
+                    return []
+                }
+            }
             var frames: [Frame] = []
             var offset = buffer.startIndex
             while buffer.endIndex - offset >= UsbLink.headerSize {
