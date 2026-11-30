@@ -93,4 +93,25 @@ final class UsbLinkTests: XCTestCase {
         AccessoryClientPorts.remove(65000)
         XCTAssertFalse(AccessoryClientPorts.contains(65000))
     }
+
+    /// A link stopped mid-switch keeps its port until it has reset the tablet,
+    /// so the next link on that port waits instead of switching under it.
+    func testOneLinkPerPortAtATime() {
+        let port = 0x7AB0_0000
+        XCTAssertTrue(AccessoryLink.claimPort(port, while: { true }))
+        defer { AccessoryLink.releasePort(port) }
+
+        // Another port is independent.
+        XCTAssertTrue(AccessoryLink.claimPort(port + 1, while: { true }))
+        AccessoryLink.releasePort(port + 1)
+
+        // A second claim waits, and gives up once its link is stopped.
+        var checks = 0
+        XCTAssertFalse(AccessoryLink.claimPort(port, while: { checks += 1; return checks < 3 }))
+        XCTAssertEqual(checks, 3)
+
+        // Released: the next claim gets it straight away.
+        AccessoryLink.releasePort(port)
+        XCTAssertTrue(AccessoryLink.claimPort(port, while: { true }))
+    }
 }

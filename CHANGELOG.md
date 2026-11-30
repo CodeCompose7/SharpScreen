@@ -6,6 +6,17 @@ Side Screen's history up to the fork is in the git log and in
 
 ## [Unreleased]
 
+### Fixed
+- **Starting a USB stream without ADB sometimes never connected.** Start
+  asked the tablet to switch into accessory mode about a second before the
+  server counted as running. When the 2 s status refresh landed in that gap,
+  it stopped the new link mid-switch. The tablet then entered accessory mode
+  with nothing on the Mac side, and the next attempt could not bring it back,
+  so it stayed unconnected until the cable was replugged. A refresh during
+  start no longer stops the link. A link stopped mid-switch (Stop pressed,
+  tablet deselected) now resets the tablet once it reaches accessory mode,
+  and the next start on that port waits for that reset.
+
 ## [0.4.10] - 2026-11-20 — Find the Mac anywhere
 
 ### Added

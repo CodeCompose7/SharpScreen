@@ -54,6 +54,9 @@ final class AccessoryLink {
 
     private let lock = NSLock()
     private var running = true
+    /// What the last stop() asked for; a stop during the switch applies it
+    /// once the tablet reaches accessory mode (resetStoppedSwitch).
+    private var resetOnStop = true
     private var device: IOUSBHostDevice?
     private var interface: IOUSBHostInterface?
     private var inPipe: IOUSBHostPipe?
@@ -79,6 +82,7 @@ final class AccessoryLink {
         lock.lock()
         let wasRunning = running
         running = false
+        resetOnStop = reset
         let dev = device
         lock.unlock()
         guard wasRunning else { return }
@@ -96,7 +100,12 @@ final class AccessoryLink {
         inPipe = nil
         outPipe = nil
         lock.unlock()
-        debugLog("USB accessory: link to \(serial) stopped (reset=\(reset))")
+        if reset, dev == nil {
+            // Still switching: run() resets the tablet once it is in accessory mode.
+            debugLog("USB accessory: link to \(serial) stopped while switching (reset pending)")
+        } else {
+            debugLog("USB accessory: link to \(serial) stopped (reset=\(reset))")
+        }
     }
 
     private var isRunning: Bool {
@@ -111,6 +120,11 @@ final class AccessoryLink {
     // MARK: - Switching into accessory mode
 
     private func run() {
+        // One switch at a time per port: a link stopped mid-switch finishes
+        // resetting the tablet before the next link on that port looks at it,
+        // so that reset never lands on the next link's fresh switch.
+        guard Self.claimPort(locationID, while: { [weak self] in self?.isRunning == true }) else { return }
+        defer { Self.releasePort(locationID) }
         report(.switching)
         do {
             // A previous run (or a crash) can leave the tablet in accessory
@@ -139,12 +153,22 @@ final class AccessoryLink {
             fail("switch: \(error)")
             return
         }
-        guard isRunning else { return }
-        guard waitFor(accessory: true, timeout: 10) else {
-            fail("the tablet did not enter accessory mode")
+        guard isRunning else {
+            resetStoppedSwitch()
             return
         }
-        guard isRunning else { return }
+        guard waitFor(accessory: true, timeout: 10) else {
+            if isRunning {
+                fail("the tablet did not enter accessory mode")
+            } else {
+                resetStoppedSwitch()
+            }
+            return
+        }
+        guard isRunning else {
+            resetStoppedSwitch()
+            return
+        }
         do {
             try openAccessory()
         } catch {
@@ -190,12 +214,26 @@ final class AccessoryLink {
         }
         let packet = Int(bulkOut.descriptors.pointee.descriptor.wMaxPacketSize & 0x7FF)
         lock.lock()
-        device = dev
-        interface = intf
-        inPipe = bulkIn
-        outPipe = bulkOut
-        maxPacket = max(packet, 64)
+        let stillRunning = running
+        let reset = resetOnStop
+        if stillRunning {
+            device = dev
+            interface = intf
+            inPipe = bulkIn
+            outPipe = bulkOut
+            maxPacket = max(packet, 64)
+        }
         lock.unlock()
+        guard stillRunning else {
+            // stop() came while this was opening and found nothing to reset.
+            if reset {
+                do { try dev.reset() } catch { debugLog("USB accessory: reset failed: \(error)") }
+                debugLog("USB accessory: \(serial) reset after a stop while opening")
+            }
+            intf.destroy()
+            dev.destroy()
+            throw LinkError("stopped while opening")
+        }
         debugLog("USB accessory: \(serial) open, max packet \(packet)")
     }
 
@@ -209,6 +247,51 @@ final class AccessoryLink {
             usleep(100_000)
         }
         return false
+    }
+
+    /// stop() came after the switch request but before the accessory was
+    /// open, so it had nothing to reset. Do it now, once the tablet shows up
+    /// in accessory mode; otherwise it stays there with no link on this side,
+    /// and the next start finds it stale.
+    private func resetStoppedSwitch() {
+        lock.lock()
+        let reset = resetOnStop
+        lock.unlock()
+        guard reset else { return }
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if let service = Self.service(locationID: locationID, accessory: true) {
+                defer { IOObjectRelease(service) }
+                do {
+                    let dev = try IOUSBHostDevice(__ioService: service, options: [], queue: usbQueue, interestHandler: nil)
+                    defer { dev.destroy() }
+                    try dev.reset()
+                    debugLog("USB accessory: \(serial) reset after a stop while switching")
+                } catch {
+                    debugLog("USB accessory: \(serial) reset after a stop while switching failed: \(error)")
+                }
+                return
+            }
+            usleep(100_000)
+        }
+        debugLog("USB accessory: \(serial) did not reach accessory mode after a stop while switching")
+    }
+
+    /// Ports (location IDs) with a link in run(); see claimPort.
+    private static let busyPorts = OSAllocatedUnfairLock(initialState: Set<Int>())
+
+    /// Waits until no other link is switching on `location`, then takes it.
+    /// False when `keepWaiting` turns false first.
+    static func claimPort(_ location: Int, while keepWaiting: () -> Bool) -> Bool {
+        while keepWaiting() {
+            if busyPorts.withLock({ $0.insert(location).inserted }) { return true }
+            usleep(100_000)
+        }
+        return false
+    }
+
+    static func releasePort(_ location: Int) {
+        busyPorts.withLock { _ = $0.remove(location) }
     }
 
     private func fail(_ message: String) {
