@@ -200,7 +200,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
 
-                let serving = self.settings.connectionMode == .usb && self.settings.isRunning
+                // Starting counts as serving: startServer() starts the accessory
+                // link (setupADBReverse) about a second before isRunning turns
+                // true. A refresh in that gap stopped the link mid-switch and left
+                // the tablet in accessory mode with no link on this side.
+                let serving = self.settings.connectionMode == .usb
+                    && (self.settings.isRunning || self.isStartingServer)
                 self.usbManager.refresh(serving: serving, port: UInt16(port), adbSerials: devices)
                 let target = self.usbManager.adbTarget
 

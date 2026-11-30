@@ -152,7 +152,9 @@ object AccessoryLink {
 
     private fun usbReadLoop(input: InputStream) {
         val buffer = ByteArray(READ_SIZE)
-        val parser = UsbLink.Parser()
+        // The Mac answers with HELLO; anything before it is left over from a
+        // previous process of this app (see UsbLink.Parser).
+        val parser = UsbLink.Parser(syncToHello = true)
         // Off the main thread: the write waits until the Mac reads. The Mac
         // answers HELLO; until then the link is OPENING.
         if (!send(UsbLink.encode(UsbLink.HELLO, 0, byteArrayOf(UsbLink.VERSION.toByte())))) {

@@ -36,6 +36,28 @@ final class UsbLinkTests: XCTestCase {
         XCTAssertEqual(parser.feed(unknown + hello).map(\.type), [.hello])
     }
 
+    /// A pipe opened without a reset can start with the tail of a frame whose
+    /// header went to a link that died; syncing skips to the HELLO.
+    func testParserSyncedToHelloSkipsTheTailOfAnEarlierFrame() {
+        let tail = Data((0..<700).map { UInt8(($0 * 7) & 0xFF) })
+        let hello = UsbLink.encode(.hello, session: 0, payload: Data([UsbLink.version]))
+        let open = UsbLink.encode(.open, session: 2)
+        let stream = tail + hello + open
+
+        var plain = UsbLink.Parser()
+        XCTAssertFalse(plain.feed(stream).contains { $0.type == .hello })
+
+        var parser = UsbLink.Parser(syncToHello: true)
+        var frames: [UsbLink.Frame] = []
+        var i = 0
+        while i < stream.count {
+            frames += parser.feed(stream.subdata(in: i..<min(i + 3, stream.count)))
+            i += 3
+        }
+        XCTAssertEqual(frames.map(\.type), [.hello, .open])
+        XCTAssertEqual(frames[1].session, 2)
+    }
+
     func testTransfersNeverEndOnAWholePacket() {
         XCTAssertEqual(UsbLink.transferSizes(length: 1024, maxPacket: 1024), [1023, 1])
         XCTAssertEqual(UsbLink.transferSizes(length: 16384, maxPacket: 1024), [16383, 1])
@@ -92,5 +114,36 @@ final class UsbLinkTests: XCTestCase {
         XCTAssertTrue(AccessoryClientPorts.contains(65000))
         AccessoryClientPorts.remove(65000)
         XCTAssertFalse(AccessoryClientPorts.contains(65000))
+    }
+
+    /// An open link that went away (app closed, cable out) is reopened as is;
+    /// a switch or open that never worked stays failed until replug or restart.
+    func testLostLinksAreToldApartFromFailedOnes() {
+        XCTAssertTrue(AccessoryLink.State.failed("disconnected").isLost)
+        XCTAssertTrue(AccessoryLink.State.failed("write failed").isLost)
+        XCTAssertFalse(AccessoryLink.State.failed("switch: device gone").isLost)
+        XCTAssertFalse(AccessoryLink.State.failed("the tablet did not enter accessory mode").isLost)
+        XCTAssertFalse(AccessoryLink.State.ready.isLost)
+    }
+
+    /// A link keeps its port while in run(), so a link stopped mid-switch is
+    /// done before the next one on that port resets or opens the tablet.
+    func testOneLinkPerPortAtATime() {
+        let port = 0x7AB0_0000
+        XCTAssertTrue(AccessoryLink.claimPort(port, while: { true }))
+        defer { AccessoryLink.releasePort(port) }
+
+        // Another port is independent.
+        XCTAssertTrue(AccessoryLink.claimPort(port + 1, while: { true }))
+        AccessoryLink.releasePort(port + 1)
+
+        // A second claim waits, and gives up once its link is stopped.
+        var checks = 0
+        XCTAssertFalse(AccessoryLink.claimPort(port, while: { checks += 1; return checks < 3 }))
+        XCTAssertEqual(checks, 3)
+
+        // Released: the next claim gets it straight away.
+        AccessoryLink.releasePort(port)
+        XCTAssertTrue(AccessoryLink.claimPort(port, while: { true }))
     }
 }
